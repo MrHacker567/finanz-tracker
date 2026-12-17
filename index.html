@@ -302,10 +302,25 @@ async function startDb(){
   };
  }catch(e){clearTimeout(timer);if(mode==='db'){state='error';setSync('err','Fehler');render()}else useLocal()}
 }
-function put(l,o){const i=S[l].findIndex(x=>x.id===o.id);if(i<0)S[l].push(o);else S[l][i]=o;render();store&&store.put(l,o)}
+function txDelta(t,sign){
+ if(!t||!t.acc)return;
+ const a=S.accounts.find(x=>x.id===t.acc);if(!a)return;
+ const amount=(+t.amount||0)*(tg(t)==='in'?1:-1)*sign;
+ if(!amount)return;
+ a.bal=Math.round((bal(a)+amount)*100)/100;
+ a.hist=hist(a.hist,a.bal);
+ store&&store.put('accounts',a);
+}
+function put(l,o){
+ const i=S[l].findIndex(x=>x.id===o.id),old=i<0?null:S[l][i];
+ if(l==='tx'&&old)txDelta(old,-1);
+ if(i<0)S[l].push(o);else S[l][i]=o;
+ if(l==='tx')txDelta(o,1);
+ render();store&&store.put(l,o)
+}
 let undo=null,tT;
 function toast(msg,u){undo=u||null;$('#tMsg').textContent=msg;$('#tUndo').hidden=!u;$('#toast').hidden=false;clearTimeout(tT);tT=setTimeout(()=>$('#toast').hidden=true,6000)}
-function del(l,id){const o=S[l].find(x=>x.id===id);if(!o)return;S[l]=S[l].filter(x=>x.id!==id);render();store&&store.del(l,id);toast('Gelöscht',{l,o})}
+function del(l,id){const o=S[l].find(x=>x.id===id);if(!o)return;if(l==='tx')txDelta(o,-1);S[l]=S[l].filter(x=>x.id!==id);render();store&&store.del(l,id);toast('Gelöscht',{l,o})}
 $('#tUndo').onclick=()=>{if(undo)put(undo.l,undo.o);undo=null;$('#toast').hidden=true};
 
 /* ---------- Rechnen ---------- */
@@ -484,6 +499,7 @@ function field([k,t,l,opt],v){
 function openPanel(l,id){
  const o=id?S[l].find(x=>x.id===id):null;if(id&&!o)return;
  const d=o?Object.assign({},o):{date:today,start:today,type:'out',grp:l==='contracts'?'fix':'var',every:1,kind:'giro'};
+ if(l==='tx'&&!o&&S.accounts.length)d.acc=([...S.accounts].sort(accSort).find(a=>a.kind==='giro')||S.accounts[0]).id;
  if(l==='tx'&&o){d.type=tg(o)==='in'?'in':'out';d.grp=tg(o)==='in'?'var':tg(o)}
  if(l==='contracts'&&o)d.grp=cg(o);
  P={l,id:o?o.id:null};lastFocus=document.activeElement;
@@ -585,3 +601,4 @@ addEventListener('hashchange',route);route();render();startDb();
 </script>
 </body>
 </html>
+
